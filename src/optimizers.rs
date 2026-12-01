@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// The seven native optimizers provided by the PHP package, in default chain order.
+/// The seven supported native optimizers, in default chain order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tool {
     /// JPEG compression with `jpegoptim`.
@@ -57,6 +57,7 @@ impl Tool {
 
 /// A native optimizer with configurable executable names, location and arguments.
 #[derive(Clone, Debug)]
+#[must_use]
 pub struct BinaryOptimizer {
     tool: Tool,
     options: Vec<OsString>,

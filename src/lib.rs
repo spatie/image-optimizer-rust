@@ -6,14 +6,13 @@ mod chain;
 mod image;
 mod optimizers;
 mod process;
+mod report;
 
-pub use chain::{
-    OptimizationReport, OptimizerChain, OptimizerChainFactory, OptimizerReport, OptimizerStatus,
-    OutputStatus,
-};
+pub use chain::{OptimizerChain, OptimizerChainFactory};
 pub use image::Image;
 pub use optimizers::{BinaryOptimizer, Tool};
 pub use process::run_command;
+pub use report::{OptimizationReport, OptimizerReport, OptimizerStatus, OutputStatus};
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -122,12 +121,5 @@ pub trait Optimizer: Send + Sync {
 
 #[cfg(doctest)]
 mod guide {
-    #[doc = include_str!("../docs/introduction.md")]
-    mod introduction {}
-    #[doc = include_str!("../docs/usage.md")]
-    mod usage {}
-    #[doc = include_str!("../docs/logging-the-optimization-process.md")]
-    mod logging {}
-    #[doc = include_str!("../docs/safe-output-and-reports.md")]
-    mod safe_output_and_reports {}
+    include!(concat!(env!("OUT_DIR"), "/guides.rs"));
 }

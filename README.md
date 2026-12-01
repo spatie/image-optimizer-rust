@@ -23,7 +23,9 @@ optimizer_chain.optimize(path_to_image)?;
 # }
 ```
 
-The image at `path_to_image` will be overwritten by an optimized version which should be smaller. The package will automatically decide which tools to use on a particular image.
+- Matching tools run in the configured order and overwrite the input.
+- Failures are logged and the chain continues by default. Use `.throws(true)` to abort.
+- Output is not guaranteed to be smaller. Use `.safe_output(true)` to keep the original unless every tool succeeds and the candidate shrinks.
 
 Here are some [example conversions](docs/example-conversions.md) that have been done by this package.
 
@@ -33,7 +35,7 @@ This is the Rust version of [spatie/image-optimizer](https://github.com/spatie/i
 
 ## Support us
 
-[<img src="https://spatie.be/github-ad-image/image-optimizer.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/image-optimizer)
+[<img src="https://spatie.be/github-ad-image/image-optimizer.jpg" alt="Support Spatie's open source work" width="419px" />](https://spatie.be/github-ad-click/image-optimizer-rust)
 
 We invest a lot of resources into creating [best in class open source packages](https://spatie.be/open-source). You can support us by [buying one of our paid products](https://spatie.be/open-source/support-us).
 
@@ -90,7 +92,7 @@ The last two commands require the native tools. The other tests do not require i
 
 CI runs on Linux, macOS and Windows, checks Rust 1.89 on Linux, and runs rustfmt, Clippy and rustdoc. A separate Linux job runs the native and documentation tests with the tools installed.
 
-Rustdoc compiles every Rust code block from this README and `docs/`. Setup uses hidden `# ` lines so the displayed examples stay close to PHP. Native examples use `no_run` in rustdoc; the `documentation` target executes those same self-contained examples with the tools installed.
+Rustdoc checks examples from this README and `docs/`. Setup uses hidden `# ` lines to keep examples short. Native examples use `no_run` in rustdoc; the `documentation` target executes those same self-contained examples with the tools installed.
 
 ## Changelog
 

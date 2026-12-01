@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- Retain typed errors in `OptimizerStatus::Failed(Error)` instead of display strings. `OptimizerStatus` no longer implements `Clone`, `PartialEq` or `Eq`.
+- Return an exact-size iterator of borrowed optimizers from `get_optimizers`, without exposing boxed storage.
+- Warn when consuming chain or binary-optimizer builders are discarded.
+- Separate reports from chain execution and discover guide examples recursively.
+- Replace comparison documentation and placeholder optimizers with Rust guides and a working custom optimizer example.
+- Enforce selected ownership, collection and consuming-builder Clippy lints.
+
 ## 1.0.2 - 2026-11-30
 
 - Update dependencies to their latest stable versions.

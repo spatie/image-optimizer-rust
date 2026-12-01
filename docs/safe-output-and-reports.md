@@ -96,6 +96,29 @@ for optimizer in &report.optimizers {
 
 `input` and `output` identify the requested paths. `original_bytes` is the input size before optimization. `candidate_bytes` is the working size before acceptance, not the final output size; it can be larger or `None` after a failure. `bytes_saved()` counts published reduction against the source and returns zero for growth, retained originals and discarded candidates.
 
-`optimizers` lists entries in execution order. `Skipped` means the optimizer does not handle that format; `Succeeded` does not guarantee smaller output. `Failed(String)` records a continued error. Total `elapsed` includes preparation and publication; per-tool times include support checks.
+- `optimizers` lists entries in execution order.
+- `Skipped` means the optimizer does not handle that format. `Succeeded` does not guarantee smaller output.
+- `Failed(Error)` retains the original error, including process output, exit status, timeout or IO source. Match it without parsing a message.
+- Total `elapsed` includes preparation and publication. Per-tool times include support checks.
+- Without safe output, `Written` can include larger or partial output after a continued error.
+- Aborted chains return `Err`, not partial reports.
 
-Without safe output, `Written` can include larger or partial output after a continued error. Use `on_error` or `throws(true)` for typed errors. Aborted chains return `Err`, not partial reports.
+```rust
+# fn main() -> Result<(), spatie_image_optimizer::Error> {
+use spatie_image_optimizer::{Error, OptimizerChain, OptimizerStatus, Tool};
+# let directory = tempfile::tempdir()?;
+# let source = directory.path().join("image.jpg");
+# std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/image.jpg"), &source)?;
+# let missing_tool = directory.path().join("missing-jpegoptim");
+
+let report = OptimizerChain::new()
+    .add_optimizer(Tool::Jpegoptim.with_options(["--strip-all"]).set_binary_name(missing_tool))
+    .optimize_with_report(&source)?;
+
+if let OptimizerStatus::Failed(Error::Io(error)) = &report.optimizers[0].status {
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+}
+# assert!(matches!(&report.optimizers[0].status, OptimizerStatus::Failed(Error::Io(_))));
+# Ok(())
+# }
+```

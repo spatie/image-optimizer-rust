@@ -17,7 +17,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 #[test]
-fn content_detection_and_svg_extension_match_php() -> Result<(), Box<dyn std::error::Error>> {
+fn it_detects_image_contents_and_checks_svg_extensions() -> Result<(), Box<dyn std::error::Error>> {
     for (name, mime, tools) in [
         ("image.jpg", "image/jpeg", vec![Tool::Jpegoptim]),
         ("logo.png", "image/png", vec![Tool::Pngquant, Tool::Optipng]),
@@ -206,11 +206,14 @@ fn safe_output_discards_failed_chains_and_cleans_up() -> Result<(), Box<dyn std:
     assert_eq!(report.status, OutputStatus::Discarded);
     assert_eq!(report.candidate_bytes, Some(2));
     assert_eq!(report.bytes_saved(), 0);
-    assert_eq!(
-        report.optimizers[1].status,
-        OptimizerStatus::Failed("failed deliberately".into())
-    );
-    assert_eq!(report.optimizers[2].status, OptimizerStatus::Succeeded);
+    assert!(matches!(
+        &report.optimizers[1].status,
+        OptimizerStatus::Failed(Error::Custom(message)) if message == "failed deliberately"
+    ));
+    assert!(matches!(
+        report.optimizers[2].status,
+        OptimizerStatus::Succeeded
+    ));
     let report = chain.optimize_to_with_report(&source, &output)?;
     assert_eq!(report.status, OutputStatus::Discarded);
     assert!(!output.exists());
@@ -264,17 +267,20 @@ fn reports_include_skips_failures_and_growth_without_safe_output()
         report
             .optimizers
             .iter()
-            .map(|r| (r.name.as_str(), &r.status))
+            .map(|r| r.name.as_str())
             .collect::<Vec<_>>(),
-        vec![
-            ("skipped", &OptimizerStatus::Skipped),
-            ("append", &OptimizerStatus::Succeeded),
-            (
-                "failure",
-                &OptimizerStatus::Failed("failed deliberately".into())
-            ),
-        ]
+        ["skipped", "append", "failure"]
     );
+    assert!(matches!(
+        report.optimizers[0].status,
+        OptimizerStatus::Skipped
+    ));
+    assert!(matches!(
+        report.optimizers[1].status,
+        OptimizerStatus::Succeeded
+    ));
+    assert!(matches!(&report.optimizers[2].status,
+        OptimizerStatus::Failed(Error::Custom(message)) if message == "failed deliberately"));
     assert!(
         report
             .optimizers
@@ -427,7 +433,6 @@ fn output_copy_validation_and_chain_replacement() -> Result<(), Box<dyn std::err
     assert!(OptimizerChainFactory::with_quality(100).is_ok());
     let names: Vec<_> = OptimizerChainFactory::create()
         .get_optimizers()
-        .iter()
         .map(|optimizer| optimizer.name().to_owned())
         .collect();
     assert_eq!(
@@ -486,7 +491,7 @@ fn child(action: &str) -> Command {
     command
 }
 
-struct ProcessOptimizer;
+struct ProcessOptimizer(&'static str);
 impl Optimizer for ProcessOptimizer {
     fn name(&self) -> &str {
         "process"
@@ -495,7 +500,7 @@ impl Optimizer for ProcessOptimizer {
         true
     }
     fn optimize(&self, _: &Image, logger: &dyn Logger, timeout: Duration) -> Result<(), Error> {
-        run_command(&mut child("sleep"), timeout, logger)
+        run_command(&mut child(self.0), timeout, logger)
     }
 }
 
@@ -539,18 +544,24 @@ fn process_failures_capture_output_and_deadlines_do_not_deadlock()
     let directory = tempfile::tempdir()?;
     let file = directory.path().join("timeout.txt");
     fs::write(&file, b"original")?;
+    let report = OptimizerChain::new()
+        .add_optimizer(ProcessOptimizer("fail"))
+        .optimize_with_report(&file)?;
+    assert!(matches!(&report.optimizers[0].status,
+        OptimizerStatus::Failed(Error::Process { status: Some(17), stdout, stderr, .. })
+        if stdout.contains("diagnostic stdout") && stderr.contains("diagnostic stderr")));
     let chain = OptimizerChain::new()
         .set_timeout(Duration::from_millis(100))
-        .add_optimizer(ProcessOptimizer)
+        .add_optimizer(ProcessOptimizer("sleep"))
         .add_optimizer(Append(b"-continued"));
     chain.optimize(&file)?;
     assert_eq!(fs::read(&file)?, b"original-continued");
     let chain = chain.safe_output(true);
     let report = chain.optimize_with_report(&file)?;
     assert_eq!(report.status, OutputStatus::Discarded);
-    assert!(
-        matches!(&report.optimizers[0].status, OptimizerStatus::Failed(message) if message.contains("exceeded"))
-    );
+    assert!(matches!(&report.optimizers[0].status,
+            OptimizerStatus::Failed(Error::Timeout { timeout, .. })
+            if *timeout == Duration::from_millis(100)));
     assert_eq!(fs::read(&file)?, b"original-continued");
     assert!(matches!(
         chain.throws(true).optimize(&file),

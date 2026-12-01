@@ -1,75 +1,15 @@
-use crate::{DummyLogger, Error, Image, Level, Logger, Optimizer, Tool};
+use crate::{
+    DummyLogger, Error, Image, Level, Logger, OptimizationReport, Optimizer, OptimizerReport,
+    OptimizerStatus, OutputStatus, Tool,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 type ErrorHandler = dyn Fn(&Error, &dyn Optimizer, &Image) -> Result<(), Error> + Send + Sync;
 
-/// Whether the chain published its result.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum OutputStatus {
-    /// The candidate was written. Without safe output it may be larger or partial.
-    Written,
-    /// Safe output kept the original bytes because the candidate was not smaller.
-    KeptOriginal,
-    /// Safe output left the destination untouched because an optimizer failed.
-    Discarded,
-}
-
-/// The result of one entry in the configured chain.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OptimizerStatus {
-    /// The optimizer returned successfully, which does not imply a size reduction.
-    Succeeded,
-    /// The optimizer did not support the current image.
-    Skipped,
-    /// The optimizer failed and the error policy allowed the chain to continue.
-    Failed(String),
-}
-
-/// Timing and status of a configured optimizer, including skipped entries.
-#[derive(Debug)]
-pub struct OptimizerReport {
-    /// Optimizer name, in configured execution order.
-    pub name: String,
-    /// Execution result or reason the optimizer did not run.
-    pub status: OptimizerStatus,
-    /// Time spent checking support and executing this optimizer.
-    pub elapsed: Duration,
-}
-
-/// Result of a completed chain. Aborted chains return an [`Error`] instead.
-#[derive(Debug)]
-pub struct OptimizationReport {
-    /// Requested input path, with file URLs resolved.
-    pub input: PathBuf,
-    /// Requested destination, not the safe-mode working path.
-    pub output: PathBuf,
-    /// Input size before running any optimizer.
-    pub original_bytes: u64,
-    /// Candidate size before acceptance, or `None` if a failed optimizer removed it.
-    pub candidate_bytes: Option<u64>,
-    /// Whether the destination was written, retained or left untouched on failure.
-    pub status: OutputStatus,
-    /// Total time, including copying, optimizer execution and publication.
-    pub elapsed: Duration,
-    /// Every configured optimizer, in execution order.
-    pub optimizers: Vec<OptimizerReport>,
-}
-
-impl OptimizationReport {
-    /// Bytes saved by a published candidate; zero for growth or discarded output.
-    pub fn bytes_saved(&self) -> u64 {
-        if self.status == OutputStatus::Written {
-            self.original_bytes
-                .saturating_sub(self.candidate_bytes.unwrap_or(self.original_bytes))
-        } else {
-            0
-        }
-    }
-}
-
 /// An ordered optimizer chain. By default failures are logged and optimization continues.
+#[must_use]
 pub struct OptimizerChain {
     optimizers: Vec<Box<dyn Optimizer>>,
     logger: Box<dyn Logger>,
@@ -110,8 +50,8 @@ impl OptimizerChain {
     }
 
     /// Inspect the optimizers in execution order.
-    pub fn get_optimizers(&self) -> &[Box<dyn Optimizer>] {
-        &self.optimizers
+    pub fn get_optimizers(&self) -> impl ExactSizeIterator<Item = &dyn Optimizer> {
+        self.optimizers.iter().map(AsRef::as_ref)
     }
 
     /// Append a binary or self-handling optimizer.
@@ -256,7 +196,7 @@ impl OptimizerChain {
                 source,
             })?;
         }
-        let optimizers = self.apply(Image::new(&working)?)?;
+        let optimizers = self.apply(&Image::new(&working)?)?;
         let failed = optimizers
             .iter()
             .any(|r| matches!(r.status, OptimizerStatus::Failed(_)));
@@ -300,7 +240,7 @@ impl OptimizerChain {
         })
     }
 
-    fn apply(&self, image: Image) -> Result<Vec<OptimizerReport>, Error> {
+    fn apply(&self, image: &Image) -> Result<Vec<OptimizerReport>, Error> {
         let mut reports = Vec::new();
         self.logger.log(
             Level::Info,
@@ -308,7 +248,7 @@ impl OptimizerChain {
         );
         for optimizer in &self.optimizers {
             let started = Instant::now();
-            if !optimizer.can_handle(&image) {
+            if !optimizer.can_handle(image) {
                 reports.push(OptimizerReport {
                     name: optimizer.name().into(),
                     status: OptimizerStatus::Skipped,
@@ -320,16 +260,16 @@ impl OptimizerChain {
                 Level::Info,
                 &format!("Using optimizer: `{}`", optimizer.name()),
             );
-            let status = if let Err(error) = optimizer.optimize(&image, &*self.logger, self.timeout)
+            let status = if let Err(error) = optimizer.optimize(image, &*self.logger, self.timeout)
             {
                 self.logger
                     .log(Level::Error, &format!("Optimizer errored with `{error}`"));
                 if let Some(handler) = &self.error_handler {
-                    handler(&error, &**optimizer, &image)?;
+                    handler(&error, &**optimizer, image)?;
                 } else if self.throws {
                     return Err(error);
                 }
-                OptimizerStatus::Failed(error.to_string())
+                OptimizerStatus::Failed(error)
             } else {
                 OptimizerStatus::Succeeded
             };
@@ -343,7 +283,7 @@ impl OptimizerChain {
     }
 }
 
-/// Build the PHP package's default chain and quality settings.
+/// Build the default chain and quality settings.
 #[derive(Debug)]
 pub struct OptimizerChainFactory;
 

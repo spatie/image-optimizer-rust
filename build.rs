@@ -1,30 +1,47 @@
 //! Compile the Markdown examples into native-tool integration tests.
 
-use std::{env, fs, path::PathBuf};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+fn collect_pages(directory: &Path, pages: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            collect_pages(&path, pages)?;
+        } else if path.extension().is_some_and(|extension| extension == "md") {
+            pages.push(path);
+        }
+    }
+    Ok(())
+}
 
 fn main() -> std::io::Result<()> {
     println!("cargo:rerun-if-changed=README.md");
     println!("cargo:rerun-if-changed=docs");
 
     let mut pages = vec![PathBuf::from("README.md")];
-    for entry in fs::read_dir("docs")? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|extension| extension == "md") {
-            pages.push(path);
-        }
-    }
+    collect_pages(Path::new("docs"), &mut pages)?;
     pages.sort();
 
     let mut tests = String::new();
-    for path in pages {
-        let name = path
-            .file_stem()
-            .unwrap()
-            .to_str()
-            .unwrap()
-            .to_lowercase()
-            .replace('-', "_");
-        let text = fs::read_to_string(&path)?;
+    let mut guides = String::new();
+    for (index, path) in pages.iter().enumerate() {
+        let name = format!("page_{index}");
+        if path.starts_with("docs") {
+            let absolute = fs::canonicalize(path)?;
+            let absolute = absolute.to_str().ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "Documentation paths must be UTF-8",
+                )
+            })?;
+            guides.push_str(&format!(
+                "#[doc = include_str!({absolute:?})]\nmod {name} {{}}\n"
+            ));
+        }
+        let text = fs::read_to_string(path)?;
         let mut fence = None;
         let mut code = String::new();
         let mut number = 0;
@@ -58,8 +75,7 @@ fn main() -> std::io::Result<()> {
         assert!(fence.is_none(), "Unclosed code fence in {}", path.display());
     }
     assert!(!tests.is_empty(), "No Rust documentation examples found");
-    fs::write(
-        PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("documentation.rs"),
-        tests,
-    )
+    let output = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR"));
+    fs::write(output.join("guides.rs"), guides)?;
+    fs::write(output.join("documentation.rs"), tests)
 }

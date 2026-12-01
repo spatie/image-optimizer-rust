@@ -21,9 +21,10 @@ optimizer_chain.optimize(path_to_image)?;
 # }
 ```
 
-The image at `path_to_image` will be overwritten by an optimized version which should be smaller.
-
-The package will automatically decide which tools to use on a particular image. Install the [optimization tools](installation-and-setup.md#optimization-tools) first; missing binaries are logged failures, not skipped by an installation check.
+- The chain checks the file contents and runs only tools that support its format.
+- Matching tools overwrite the input. Output can grow or remain partial after a failure.
+- Install the [optimization tools](installation-and-setup.md#optimization-tools) first. Missing binaries are logged failures, not skips.
+- Enable `safe_output(true)` to publish only smaller, error-free output.
 
 To keep the original image, you can pass through a second argument to `optimize_to`:
 
@@ -54,7 +55,7 @@ For guarantees about replacing the original, see [keeping the original safe](#ke
 
 ## Setting a timeout
 
-You can set the maximum of time in seconds that each individual optimizer in a chain can use by calling `set_timeout`:
+Set each optimizer's time budget with `set_timeout(Duration)`:
 
 ```rust,no_run
 # fn main() -> Result<(), spatie_image_optimizer::Error> {
@@ -157,69 +158,39 @@ let optimizer_chain = OptimizerChain::new()
 
 Notice that you can pass the options an optimizer should use to `with_options`.
 
-## Writing custom optimizers
-
-Want to use another command line utility to optimize your images? No problem. Just write your own optimizer. An optimizer is any type that implements the `Optimizer` trait:
+Inspect configured optimizers without exposing their storage:
 
 ```rust
 # fn main() -> Result<(), spatie_image_optimizer::Error> {
-use spatie_image_optimizer::{Error, Image, Logger};
-use std::time::Duration;
+use spatie_image_optimizer::{OptimizerChain, Tool};
 
-pub trait Optimizer: Send + Sync {
-    fn name(&self) -> &str;
-    fn can_handle(&self, image: &Image) -> bool;
-    fn optimize(&self, image: &Image, logger: &dyn Logger, timeout: Duration) -> Result<(), Error>;
-}
+let chain = OptimizerChain::new()
+    .add_optimizer(Tool::Optipng.with_options(["-o2"]))
+    .add_optimizer(Tool::Gifsicle.with_options(["-O3"]));
+
+let names: Vec<_> = chain.get_optimizers().map(|optimizer| optimizer.name()).collect();
+assert_eq!(names, ["optipng", "gifsicle"]);
 # Ok(())
 # }
 ```
 
-If you want to view an example implementation take a look at [the existing optimizers](https://github.com/spatie/image-optimizer-rust/blob/main/src/optimizers.rs) shipped with this package.
+`set_optimizers(Vec<Box<dyn Optimizer>>)` replaces all entries, retaining their order. Boxing is only needed when supplying a collection of different optimizer types; `add_optimizer` accepts an optimizer directly.
 
-You can easily add your optimizer by using the `add_optimizer` method on an `OptimizerChain`:
+## Writing custom optimizers
+
+Implement `Optimizer` for a command-line tool or application-specific operation:
 
 ```rust,no_run
 # fn main() -> Result<(), spatie_image_optimizer::Error> {
-# let directory = tempfile::tempdir()?;
-# let source = directory.path().join("image.jpg");
-# std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/image.jpg"), &source)?;
-# let path_to_image = source.as_path();
-# struct YourCustomOptimizer;
-# impl spatie_image_optimizer::Optimizer for YourCustomOptimizer {
-#     fn name(&self) -> &str { "custom-jpegoptim" }
-#     fn can_handle(&self, image: &spatie_image_optimizer::Image) -> bool {
-#         spatie_image_optimizer::Tool::Jpegoptim.with_options(["--strip-all"]).can_handle(image)
-#     }
-#     fn optimize(&self, image: &spatie_image_optimizer::Image, logger: &dyn spatie_image_optimizer::Logger, timeout: std::time::Duration) -> Result<(), spatie_image_optimizer::Error> {
-#         spatie_image_optimizer::Tool::Jpegoptim.with_options(["--strip-all"]).optimize(image, logger, timeout)
-#     }
-# }
-use spatie_image_optimizer::OptimizerChainFactory;
-
-let optimizer_chain = OptimizerChainFactory::create();
-
-optimizer_chain
-    .add_optimizer(YourCustomOptimizer)
-    .optimize(path_to_image)?;
-# Ok(())
-# }
-```
-
-## Writing an optimizer without a binary
-
-Sometimes an optimizer has no binary and no shell command to run, for example one that sends the image to an external optimization API. For these cases implement the same `Optimizer` trait. The chain delegates execution to your `optimize` method rather than building and running a process:
-
-```rust
-# fn main() -> Result<(), spatie_image_optimizer::Error> {
-use spatie_image_optimizer::{Error, Image, Logger, Optimizer};
+use spatie_image_optimizer::{Error, Image, Logger, Optimizer, OptimizerChain, run_command};
+use std::process::Command;
 use std::time::Duration;
 
-struct ApiOptimizer;
+struct StripJpegMetadata;
 
-impl Optimizer for ApiOptimizer {
+impl Optimizer for StripJpegMetadata {
     fn name(&self) -> &str {
-        "api-optimizer"
+        "strip-jpeg-metadata"
     }
 
     fn can_handle(&self, image: &Image) -> bool {
@@ -227,19 +198,29 @@ impl Optimizer for ApiOptimizer {
     }
 
     fn optimize(&self, image: &Image, logger: &dyn Logger, timeout: Duration) -> Result<(), Error> {
-        // Optimize image.path() however you like, e.g. by calling an API,
-        // and write the optimized bytes back to that path. Return Err(...) on failure.
-        // The chain's logger and timeout are passed in for your implementation to use.
-        Ok(())
+        let mut command = Command::new("jpegoptim");
+        command.arg("--strip-all").arg(std::path::absolute(image.path())?);
+        run_command(&mut command, timeout, logger)
     }
 }
+# let directory = tempfile::tempdir()?;
+# let source = directory.path().join("image.jpg");
+# std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/image.jpg"), &source)?;
+OptimizerChain::new()
+    .add_optimizer(StripJpegMetadata)
+    .throws(true)
+    .optimize(&source)?;
+# assert!(std::fs::metadata(&source)?.len() < std::fs::metadata(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/image.jpg"))?.len());
 # Ok(())
 # }
 ```
 
-Add it to a chain with `add_optimizer` just like any other optimizer. Failures are governed by [`throws`](#handling-errors) in exactly the same way as binary optimizers: by default the failure is logged and the chain continues, while `throws(true)` (or a closure) lets you abort or handle it.
-
-Set your network client's timeout from the supplied duration. Custom optimizers own and clean up their scratch files. Commands use literal arguments, not a shell. Pass `["-q", "85"]`, not `["-q 85"]`. `set_options` replaces arguments, `set_binary_path` selects their directory, `set_binary_name` overrides an executable and `set_decode_binary_name` overrides the AVIF decoder. Zero disables binary timeouts. A timed-out direct child is killed and reaped; independently spawned descendants are not.
+- Use the same trait for an optimizer that calls a service. Write the result to `image.path()` and set your client's timeout from the supplied duration.
+- Return errors, not panics. [`throws`](#handling-errors) and `on_error` apply to custom optimizers too.
+- Own scratch files with RAII so cleanup finishes before error callbacks run.
+- Commands use literal arguments, not a shell. Pass `["-q", "85"]`, not `["-q 85"]`.
+- `set_options` replaces arguments, `set_binary_path` selects their directory, `set_binary_name` overrides an executable and `set_decode_binary_name` overrides the AVIF decoder.
+- Zero disables binary timeouts. A timed-out direct child is killed and reaped; independently spawned descendants are not.
 
 <a id="keeping-the-original-safe"></a>
 
