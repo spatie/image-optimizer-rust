@@ -7,10 +7,16 @@ You can install the package via Cargo. Add the crate to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-spatie-image-optimizer = "1"
+spatie-image-optimizer = "2"
 ```
 
 Requires Rust 1.89 or newer.
+
+## Upgrading from 1.x
+
+Optimizer failures retain an `Error` in `OptimizerStatus::Failed` instead of a string. Match the error variant to handle a particular failure, or call `to_string()` for display text. `OptimizerStatus` no longer implements `Clone`, `PartialEq` or `Eq`.
+
+`get_optimizers()` returns an exact-size iterator of borrowed optimizers. Iterate it directly without `.iter()`, or use `.nth(index)` in place of slice indexing. Optimizer traits, binary configuration and custom error handlers keep their existing signatures.
 
 <a id="optimization-tools"></a>
 

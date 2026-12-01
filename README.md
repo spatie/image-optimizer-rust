@@ -33,7 +33,7 @@ We highly appreciate you sending us a postcard from your hometown, mentioning wh
 
 ## Documentation
 
-All documentation is available [on our documentation site](https://spatie.be/docs/image-optimizer-rust/v1/introduction).
+All documentation is available [on our documentation site](https://spatie.be/docs/image-optimizer-rust/v2/introduction).
 
 You can install the package with Cargo:
 
