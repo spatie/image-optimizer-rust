@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.0.0 - 2026-12-01
+## 1.0.3 - 2026-12-01
 
 - Retain typed errors in `OptimizerStatus::Failed(Error)` instead of display strings. `OptimizerStatus` no longer implements `Clone`, `PartialEq` or `Eq`.
 - Return an exact-size iterator of borrowed optimizers from `get_optimizers`, without exposing boxed storage.
@@ -9,7 +9,7 @@
 - Replace comparison documentation and placeholder optimizers with Rust guides and a working custom optimizer example.
 - Enforce selected ownership, collection and consuming-builder Clippy lints.
 
-### Upgrading from 1.x
+### Upgrading from 1.0.2
 
 - Match `OptimizerStatus::Failed(error)` as an `Error`; use `error.to_string()` when display text is needed. Status values no longer implement `Clone`, `PartialEq` or `Eq`.
 - Iterate `chain.get_optimizers()` directly instead of calling `.iter()`. Use `.nth(index)` for indexed access and `.len()` for the configured count.
